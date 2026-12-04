@@ -42,6 +42,21 @@ feat(data): add FastF1 synchronization and SQLite storage
 
 ## Stage 2: One model for winner and podium probabilities
 
+Implemented with `train` and `predict` CLI commands. The final 20-race evaluation
+is reported separately from the production refit, which reserves the newest ten
+completed races for calibration. Generated artifacts remain outside Git.
+
+Validation: 30 offline tests pass, including current-outcome leakage prevention,
+three-race form windows, unfamiliar categories, missing inputs, probability
+consistency, and native model/preprocessing serialization. Real-data training and
+a saved-model forecast on a synthetic future race pass locally.
+
+The latest 20-race holdout achieved 65% winner accuracy and 1.90 podium hits per
+race, versus 70% and 1.85 for qualifying order. The model improves podium selection
+slightly on this sample but does not beat the baseline for picking winners.
+The available synchronized results currently end at 2026 round 19; refresh data
+before using real forecasts.
+
 - Move feature engineering and model training out of the notebooks.
 - Use main qualifying position consistently for historical and future inputs;
   do not substitute the final race grid.

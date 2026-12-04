@@ -39,4 +39,8 @@ tzdata==2026.6
 url-normalize==4.0.0
 urllib3==2.8.0
 websockets==17.4
+xgboost==3.2.0
+scikit-learn==1.8.0
+joblib==1.5.3
+threadpoolctl==3.8.0
 -e .

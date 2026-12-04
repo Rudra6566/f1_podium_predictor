@@ -3,10 +3,9 @@
 An F1 machine-learning project being upgraded from CSV-backed notebooks to an
 updated data pipeline, one winner/podium model, a FastAPI backend, and a website.
 
-**Current checkpoint: stage 1, the data pipeline.** The new package imports the
-existing data into SQLite and updates it through FastF1/Jolpica. Model training,
-automatic scheduling, FastAPI, and the React dashboard are the next commit-sized
-stages. See [the implementation stages](docs/IMPLEMENTATION.md).
+**Current checkpoint: stage 2, the data pipeline and four-class model.** The new package imports the
+existing data into SQLite and updates it through FastF1/Jolpica. Model training is implemented. Automatic scheduling, FastAPI, and the React
+dashboard are the next commit-sized stages. See [the implementation stages](docs/IMPLEMENTATION.md).
 
 ## Setup
 
@@ -132,17 +131,61 @@ The original notebooks, Parquet files, and binary podium model are legacy resear
 artifacts while their reusable equivalents are introduced. Their old reported
 metrics do not describe the forthcoming four-class model.
 
-## Planned prediction model
+## Prediction model
 
-One XGBoost classifier will learn four classes: **P1, P2, P3, outside the podium**.
-Winning probability will be `P(P1)`; podium probability will be
+One XGBoost classifier learns four classes: **P1, P2, P3, outside the podium**.
+Winning probability is `P(P1)`; podium probability is
 `P(P1) + P(P2) + P(P3)`. The winner candidate and podium candidates use their
 respective probabilities. Sorting podium probabilities alone does not establish
 an exact finishing order or a winning probability.
 
-The model will use qualifying position consistently in both training and
+The model uses qualifying position consistently in both training and
 pre-race prediction. Qualifying order can differ from the final grid after
-penalties. Probabilities and accuracy will be evaluated through chronological,
+penalties. Probabilities and accuracy are evaluated through chronological,
 race-grouped backtests before being presented in the dashboard.
 
 Data source: [FastF1's Jolpica interface](https://github.com/theOehrly/Fast-F1/blob/main/docs/api_reference/jolpica.rst).
+
+## Train and evaluate the single model
+
+Install the updated requirements, then run:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m f1_predictor train
+```
+
+Training compares 1995+, 2014+, and 2022+ windows and tree depths 3 and 4 on three
+successive ten-race validation folds. Preprocessing is fitted separately inside
+each training fold. Ten later races calibrate temperature; the final 20 races
+provide an untouched retrospective evaluation. Earlier results within an evaluation
+period may update recent form for subsequent races, as they would in real use.
+
+After evaluation, a production model is refitted using the selected window,
+reserving the latest ten completed races for fresh calibration. Reported holdout
+scores belong to the earlier evaluation fit, not this production refit.
+
+Versioned artifacts live under `.runtime/models/`: a native XGBoost UBJ file,
+a fitted preprocessing artifact, and JSON metadata containing splits, temperature,
+selection results, evaluation, and a data fingerprint. The active-version pointer
+is replaced only after all files have been written. Load preprocessing artifacts
+only from this project's own training runs.
+
+For an upcoming race whose main qualifying results have been published:
+
+```powershell
+.\.venv\Scripts\python.exe -m f1_predictor predict --season 2026 --round 23
+```
+
+The command refuses to generate a new forecast after race start or without
+published qualifying and known session times. It outputs one winning probability
+and one podium probability per driver, both derived from the same four-class
+probabilities. Driver estimates are independent across the field: their winning
+probabilities are not forced to sum to 100%. Archived forecast storage and scheduled
+training arrive in stage 3.
+
+The original binary model and notebook outputs are superseded for this workflow;
+the new commands do not load them. Current-season data may remain incomplete if
+the source throttles synchronization; inspect `status` and resume `sync` before
+using a forecast. Historical tests use corrected results available locally and
+are backtests, not proof of what data was published at a historical instant.

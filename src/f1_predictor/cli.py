@@ -28,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
     sync = commands.add_parser("sync", help="Fetch published calendar, qualifying, and results through FastF1")
     sync.add_argument("--season", type=int, action="append", help="Repeat to update multiple seasons")
     commands.add_parser("status", help="Inspect stored data and the last online update")
+    commands.add_parser("train", help="Train and evaluate the four-class race model")
+    predict = commands.add_parser("predict", help="Predict a future race after main qualifying")
+    predict.add_argument("--season", type=int, required=True)
+    predict.add_argument("--round", type=int, required=True)
     races = commands.add_parser("races", help="Inspect the active race calendar")
     races.add_argument("--season", type=int, default=datetime.now(UTC).year)
     args = parser.parse_args(argv)
@@ -38,6 +42,12 @@ def main(argv: list[str] | None = None) -> int:
         db = Database(settings.database_path)
         if args.command == "bootstrap":
             result = bootstrap_csv(db, args.datasets, start_year=args.start_year)
+        elif args.command == "train":
+            from f1_predictor.model import train
+            result = train(db, settings.data_dir / "models")
+        elif args.command == "predict":
+            from f1_predictor.model import predict_race
+            result = predict_race(db, settings.data_dir / "models", args.season, args.round)
         elif args.command == "sync":
             result = SyncService(db, FastF1Provider(settings.cache_dir)).run(args.season)
         elif args.command == "races":
