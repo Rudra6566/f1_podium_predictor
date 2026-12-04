@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "f1-podium-predictor"
+version = "0.4.0"
+description = "An automatically updated Formula 1 prediction pipeline"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["fastf1==3.10.0", "tzdata>=2025.2", "xgboost==3.2.0", "scikit-learn==1.8.0", "joblib==1.5.3", "fastapi==0.135.3", "uvicorn==0.44.0", "httpx==0.28.1"]
+
+[project.scripts]
+f1-predictor = "f1_predictor.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
