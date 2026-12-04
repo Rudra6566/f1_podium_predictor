@@ -21,8 +21,8 @@ The import retains the original 1995 cutoff. Earlier shared-drive race records
 cannot be represented as one driver entry per race without additional modelling;
 they remain in the source CSVs and are outside this prediction dataset.
 
-Automatic scheduling, retraining, and prediction generation are subsequent stages.
-In this stage, run `python -m f1_predictor sync` explicitly.
+Stage 1 supplied the single-run `sync` service. Stage 3 connects it to the server
+and background scheduler.
 
 Validated at this checkpoint:
 
@@ -80,6 +80,14 @@ feat(model): train and evaluate a calibrated four-class race model
 ```
 
 ## Stage 3: FastAPI and automatic updates
+
+Implemented via `python -m f1_predictor serve`; interactive docs are available at
+http://127.0.0.1:8000/docs. The UI remains stage 4.
+
+Validation: 42 regression tests pass, covering API routes, request deduplication,
+worker lifecycle, Kolkata scheduling, automatic promotion, unchanged-data skipping,
+failed-training retention, rate-limit cooldown, schema migration, immutable
+forecasts, and calendar changes. Real local-data API and model checks are also run.
 
 - Add calendar, next-race, predictions, history, model metrics, status, and refresh APIs.
 - Run one background updater on startup, daily at 06:00 Asia/Kolkata, and every

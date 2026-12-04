@@ -1,7 +1,6 @@
 """Four-class race model with chronological evaluation and calibrated probabilities."""
 import hashlib
 import json
-import os
 from collections import defaultdict, deque
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -21,6 +20,7 @@ from xgboost import XGBClassifier
 
 from f1_predictor.domain import DataValidationError
 from f1_predictor.locking import update_lock
+from f1_predictor.artifacts import activate_version
 
 NUMERIC = ["qualifying_position", "qualifying_missing", "field_size", "driver_age", "driver_form", "team_form"]
 CATEGORICAL = ["circuit_ref", "team_ref"]
@@ -105,16 +105,24 @@ def evaluate(frame, probability):
             "calibration_error": float(ece)}
 
 
-def train(db, model_dir: Path):
+def training_frame(db, now=None):
+    frame = feature_frame(db.training_records())
+    if frame.empty:
+        raise DataValidationError("Bootstrap or synchronize data before training")
+    now = now or datetime.now(UTC)
+    eligible = frame.apply(lambda row: (datetime.fromisoformat(row.start_at)+timedelta(hours=2) < now)
+                           if pd.notna(row.start_at) else date.fromisoformat(row.race_date) < now.date(), axis=1)
+    return frame[eligible].reset_index(drop=True)
+
+
+def data_fingerprint(frame):
+    return hashlib.sha256(frame[FEATURES+["target","race_key","driver_ref"]].to_json(orient="records").encode()).hexdigest()
+
+
+def train(db, model_dir: Path, *, activate=True):
     model_dir.mkdir(parents=True, exist_ok=True)
     with update_lock(db.lock_path):
-        frame = feature_frame(db.training_records())
-        if frame.empty:
-            raise DataValidationError("Bootstrap or synchronize data before training")
-        now = datetime.now(UTC)
-        eligible = frame.apply(lambda row: (datetime.fromisoformat(row.start_at)+timedelta(hours=2) < now)
-                               if pd.notna(row.start_at) else date.fromisoformat(row.race_date) < now.date(), axis=1)
-        frame = frame[eligible].reset_index(drop=True)
+        frame = training_frame(db)
         keys = frame.race_key.unique().tolist()
         # Three ten-race tuning folds, ten calibration races, twenty final test races.
         if len(keys) < 85:
@@ -173,16 +181,21 @@ def train(db, model_dir: Path):
                     "evaluation_temperature":evaluation_temperature,
                     "holdout_races":holdout, "evaluation":evaluation,
                     "qualifying_baseline":evaluate(test,baseline),
-                    "data_fingerprint":hashlib.sha256(frame[FEATURES+["target","race_key","driver_ref"]].to_json(orient="records").encode()).hexdigest(),
+                    "data_fingerprint":data_fingerprint(frame),
                     "notes":"Retrospective fixed-model holdout evaluation precedes production refit. Production uses newer data and separate calibration."}
         destination = model_dir/version
         destination.mkdir()
         joblib.dump(prep, destination/"preprocessor.joblib")
         estimator.save_model(destination/"model.ubj")
         (destination/"metadata.json").write_text(json.dumps(metadata,indent=2,allow_nan=False),encoding="utf-8")
-        temporary = model_dir/"active.tmp"
-        temporary.write_text(version,encoding="utf-8")
-        os.replace(temporary, model_dir/"active")
+        reloaded = XGBClassifier()
+        reloaded.load_model(destination/"model.ubj")
+        check = probabilities(joblib.load(destination/"preprocessor.joblib"), reloaded,
+                              production_cal.iloc[:4], temperature)
+        if not np.isfinite(check).all() or not np.allclose(check.sum(axis=1), 1):
+            raise DataValidationError("Saved model failed probability validation")
+        if activate:
+            activate_version(model_dir, version)
         return metadata
 
 

@@ -3,9 +3,10 @@
 An F1 machine-learning project being upgraded from CSV-backed notebooks to an
 updated data pipeline, one winner/podium model, a FastAPI backend, and a website.
 
-**Current checkpoint: stage 2, the data pipeline and four-class model.** The new package imports the
-existing data into SQLite and updates it through FastF1/Jolpica. Model training is implemented. Automatic scheduling, FastAPI, and the React
-dashboard are the next commit-sized stages. See [the implementation stages](docs/IMPLEMENTATION.md).
+**Current checkpoint: stage 3, FastAPI and automatic updates.** The package imports
+data into SQLite, updates it through FastF1/Jolpica, trains a four-class model, and
+serves saved forecasts through a local API. The React dashboard is the next
+commit-sized stage. See [the implementation stages](docs/IMPLEMENTATION.md).
 
 ## Setup
 
@@ -77,8 +78,8 @@ local copy, and online updates require an internet connection.
 Removed calendar rounds are marked inactive. If a round changes circuit, cached
 sessions for the old event are invalidated before fresh sessions are imported.
 
-**Updates are manual in stage 1.** Daily and race-weekend scheduling will be
-connected to the application in stage 3. The source may publish results late;
+The `sync` command performs a single update. Running `serve` enables daily and
+race-weekend scheduling as described below. The source may publish results late;
 this project does not promise real-time data.
 
 ## Storage and configuration
@@ -181,11 +182,69 @@ The command refuses to generate a new forecast after race start or without
 published qualifying and known session times. It outputs one winning probability
 and one podium probability per driver, both derived from the same four-class
 probabilities. Driver estimates are independent across the field: their winning
-probabilities are not forced to sum to 100%. Archived forecast storage and scheduled
-training arrive in stage 3.
+probabilities are not forced to sum to 100%. The background updater stores forecasts and schedules training as described below.
 
 The original binary model and notebook outputs are superseded for this workflow;
 the new commands do not load them. Current-season data may remain incomplete if
 the source throttles synchronization; inspect `status` and resume `sync` before
 using a forecast. Historical tests use corrected results available locally and
 are backtests, not proof of what data was published at a historical instant.
+
+## Run FastAPI and automatic updates
+
+Install the updated dependencies and start the API from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m f1_predictor serve
+```
+
+Open **http://127.0.0.1:8000/docs** for the interactive API. The website arrives in
+stage 4. The CLI binds to your computer's loopback address and runs one server
+worker. Stop it with Ctrl+C. `serve --port 8001` changes the port;
+`serve --no-updates` serves stored data without background downloads or training.
+
+The background worker catches up on launch, checks daily at **06:00 Asia/Kolkata**,
+and polls every 30 minutes during race weekends (first practice through 12 hours
+after race start). When first-practice timing is unavailable, only the polling
+window defaults to three days before the race; qualifying time is never invented.
+Updates require the server and computer to remain running. A separate worker lock
+prevents another server process from starting duplicate scheduled jobs.
+
+A successful synchronization triggers training only when the actual model inputs
+or completed-race labels have changed. Merely re-fetching identical data does not
+retrain. Candidates are saved and checked before their active pointer is replaced;
+failed training retains the existing model. A provider rate limit ends that update
+and persists a one-hour cooldown, including across restarts. Partial or failed
+updates retain stored forecasts and expose stale-data status.
+
+After main qualifying is published, the updater saves a pre-race forecast with
+its generation time, model version, training cutoff, and data freshness. Snapshots
+are append-only. No snapshot can be written at or after race start. Results and
+model replacements cannot rewrite a saved forecast. The history endpoint compares
+the last saved forecast with actual results once available. Removed or rescheduled
+events remain in history but are not matched to a replacement event's results.
+If the application was off throughout the prediction window, history remains empty
+for that race; it does not invent a retrospective pre-race forecast.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | API health |
+| GET | `/api/status` | Data freshness, missing results, updater status, last job |
+| GET | `/api/races?season=2026` | Active season calendar |
+| GET | `/api/races/next` | Next scheduled race, or null in the offseason |
+| GET | `/api/races/2026/23/predictions` | Saved forecast or its pending/unavailable state |
+| GET | `/api/history?limit=50` | Saved forecasts and outcomes |
+| GET | `/api/model` | Active model metadata and retrospective evaluation |
+| POST | `/api/refresh` | Queue an update and return HTTP 202 immediately |
+
+Repeated refresh requests while an update is queued/running are deduplicated.
+Refresh returns HTTP 503 if the worker is disabled/unavailable or a provider
+cooldown is active. Prediction states include `awaiting_qualifying`,
+`awaiting_update`, `model_unavailable`, `schedule_unconfirmed`, and `no_forecast`;
+`ready` includes the saved forecast and whether it is frozen.
+
+The existing SQLite database upgrades automatically from schema 1 to schema 2
+without discarding historical data. Generated database/model files remain ignored
+by Git. Accounts, public hosting, and a multi-worker deployment are outside this
+local version.

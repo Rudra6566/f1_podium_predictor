@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from f1_predictor.domain import DataValidationError, Qualifying, Race, Result, utc_iso
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS circuits (
     ref TEXT PRIMARY KEY, name TEXT NOT NULL, country TEXT
@@ -56,6 +56,14 @@ CREATE TABLE IF NOT EXISTS sync_runs (
     status TEXT NOT NULL, report TEXT NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS races_start_at ON races(start_at);
+CREATE TABLE IF NOT EXISTS forecasts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    season INTEGER NOT NULL, round INTEGER NOT NULL,
+    circuit_ref TEXT NOT NULL, race_start_at TEXT NOT NULL,
+    generated_at TEXT NOT NULL, model_version TEXT NOT NULL, payload TEXT NOT NULL,
+    CHECK (generated_at < race_start_at)
+);
+CREATE INDEX IF NOT EXISTS forecasts_race ON forecasts(season, round, id);
 """
 
 
@@ -65,7 +73,7 @@ class Database:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, SCHEMA_VERSION):
+            if version not in (0, 1, SCHEMA_VERSION):
                 raise RuntimeError(f"Unsupported database schema {version}")
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(SCHEMA)

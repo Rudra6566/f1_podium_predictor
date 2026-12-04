@@ -29,6 +29,10 @@ def main(argv: list[str] | None = None) -> int:
     sync.add_argument("--season", type=int, action="append", help="Repeat to update multiple seasons")
     commands.add_parser("status", help="Inspect stored data and the last online update")
     commands.add_parser("train", help="Train and evaluate the four-class race model")
+    serve = commands.add_parser("serve", help="Start the local API and automatic updater")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--no-updates", action="store_true", help="Read-only API without automatic jobs")
     predict = commands.add_parser("predict", help="Predict a future race after main qualifying")
     predict.add_argument("--season", type=int, required=True)
     predict.add_argument("--round", type=int, required=True)
@@ -40,7 +44,13 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(args.data_dir.resolve()) if args.data_dir else Settings.from_environment()
     try:
         db = Database(settings.database_path)
-        if args.command == "bootstrap":
+        if args.command == "serve":
+            import uvicorn
+            from f1_predictor.api import create_app
+            uvicorn.run(create_app(settings, db=db, start_worker=not args.no_updates),
+                        host=args.host, port=args.port, workers=1)
+            return 0
+        elif args.command == "bootstrap":
             result = bootstrap_csv(db, args.datasets, start_year=args.start_year)
         elif args.command == "train":
             from f1_predictor.model import train
