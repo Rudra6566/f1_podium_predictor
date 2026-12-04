@@ -5,6 +5,7 @@ import json
 import logging
 import sqlite3
 import sys
+import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,10 +30,12 @@ def main(argv: list[str] | None = None) -> int:
     sync.add_argument("--season", type=int, action="append", help="Repeat to update multiple seasons")
     commands.add_parser("status", help="Inspect stored data and the last online update")
     commands.add_parser("train", help="Train and evaluate the four-class race model")
-    serve = commands.add_parser("serve", help="Start the local API and automatic updater")
-    serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8000)
-    serve.add_argument("--no-updates", action="store_true", help="Read-only API without automatic jobs")
+    for name, help_text in (("serve", "Start the API, built website, and automatic updater"),
+                            ("launch", "Build the website and start the complete local application")):
+        serve = commands.add_parser(name, help=help_text)
+        serve.add_argument("--host", default="127.0.0.1")
+        serve.add_argument("--port", type=int, default=8000)
+        serve.add_argument("--no-updates", action="store_true", help="Read-only app without automatic jobs")
     predict = commands.add_parser("predict", help="Predict a future race after main qualifying")
     predict.add_argument("--season", type=int, required=True)
     predict.add_argument("--round", type=int, required=True)
@@ -44,7 +47,10 @@ def main(argv: list[str] | None = None) -> int:
     settings = Settings(args.data_dir.resolve()) if args.data_dir else Settings.from_environment()
     try:
         db = Database(settings.database_path)
-        if args.command == "serve":
+        if args.command in {"serve", "launch"}:
+            if args.command == "launch":
+                from f1_predictor.web import build_dashboard
+                build_dashboard()
             import uvicorn
             from f1_predictor.api import create_app
             uvicorn.run(create_app(settings, db=db, start_worker=not args.no_updates),
@@ -66,6 +72,6 @@ def main(argv: list[str] | None = None) -> int:
             result = db.status()
         print(json.dumps(result, indent=2, allow_nan=False))
         return 1 if isinstance(result, dict) and result.get("status") in {"partial", "failed", "rate_limited"} else 0
-    except (DataValidationError, ProviderError, UpdateAlreadyRunning, OSError, sqlite3.Error) as exc:
+    except (DataValidationError, ProviderError, UpdateAlreadyRunning, OSError, sqlite3.Error, subprocess.CalledProcessError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1

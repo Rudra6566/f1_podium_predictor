@@ -69,6 +69,24 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/races/2025/99/predictions").status_code, 404)
         self.assertEqual(self.client.get("/api/history?limit=0").status_code, 422)
 
+    def test_built_dashboard_is_served_without_hiding_api_errors(self):
+        frontend = self.settings.data_dir / "website"
+        (frontend / "assets").mkdir(parents=True)
+        (frontend / "index.html").write_text("<!doctype html><title>Gridline</title>")
+        (frontend / "assets" / "main.js").write_text("console.log('dashboard')")
+        client = TestClient(create_app(self.settings, db=self.db, start_worker=False, frontend_dir=frontend))
+        self.assertEqual(client.get("/").status_code, 200)
+        self.assertIn("text/html", client.get("/").headers["content-type"])
+        self.assertEqual(client.get("/assets/main.js").status_code, 200)
+        self.assertEqual(client.get("/api/unknown").status_code, 404)
+        self.assertEqual(client.get("/api/health").json()["status"], "ok")
+
+    def test_unbuilt_dashboard_explains_launch_command(self):
+        client = TestClient(create_app(self.settings, db=self.db, start_worker=False,
+                                       frontend_dir=self.settings.data_dir / "not-built"))
+        self.assertEqual(client.get("/").status_code, 503)
+        self.assertIn("launch", client.get("/").json()["detail"])
+
     def test_refresh_queues_work_and_deduplicates(self):
         first = self.client.post("/api/refresh")
         self.assertEqual(first.status_code, 202)

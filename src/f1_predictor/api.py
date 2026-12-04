@@ -3,9 +3,12 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Literal
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from f1_predictor.artifacts import active_metadata
 from f1_predictor.config import Settings
@@ -43,7 +46,7 @@ class ForecastResponse(BaseModel):
     forecast: Forecast | None = None
 
 
-def create_app(settings: Settings | None = None, *, db=None, worker=None, start_worker=True, clock=None):
+def create_app(settings: Settings | None = None, *, db=None, worker=None, start_worker=True, clock=None, frontend_dir=None):
     settings = settings or Settings.from_environment()
     db = db or Database(settings.database_path)
     clock = clock or (lambda: datetime.now(UTC))
@@ -59,7 +62,7 @@ def create_app(settings: Settings | None = None, *, db=None, worker=None, start_
             if start_worker:
                 await asyncio.to_thread(worker.stop)
 
-    app = FastAPI(title="F1 Podium Predictor", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="F1 Podium Predictor", version="0.4.0", lifespan=lifespan)
     app.state.db, app.state.worker = db, worker
 
     @app.get("/api/health")
@@ -128,5 +131,20 @@ def create_app(settings: Settings | None = None, *, db=None, worker=None, start_
         except RuntimeError as exc:
             raise HTTPException(503, str(exc)) from exc
         return {"status": "queued" if queued else "already_pending", "updater": worker.status()}
+
+    frontend_dir = Path(frontend_dir) if frontend_dir else Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    app.mount("/assets", StaticFiles(directory=frontend_dir / "assets", check_dir=False), name="dashboard-assets")
+
+    @app.get("/", include_in_schema=False)
+    def dashboard():
+        if not (frontend_dir / "index.html").is_file():
+            raise HTTPException(503, "Dashboard not built. Run: python -m f1_predictor launch")
+        return FileResponse(frontend_dir / "index.html", headers={"Cache-Control": "no-cache"})
+
+    @app.get("/favicon.svg", include_in_schema=False)
+    def favicon():
+        if not (frontend_dir / "favicon.svg").is_file():
+            raise HTTPException(404, "Icon unavailable")
+        return FileResponse(frontend_dir / "favicon.svg", media_type="image/svg+xml")
 
     return app

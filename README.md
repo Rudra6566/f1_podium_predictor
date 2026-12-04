@@ -1,22 +1,28 @@
 # Formula 1 Podium Predictor
 
-An F1 machine-learning project being upgraded from CSV-backed notebooks to an
-updated data pipeline, one winner/podium model, a FastAPI backend, and a website.
+A local Formula 1 prediction application with automatically refreshed data, one
+winner/podium model, a FastAPI backend, and the Gridline React dashboard.
 
-**Current checkpoint: stage 3, FastAPI and automatic updates.** The package imports
-data into SQLite, updates it through FastF1/Jolpica, trains a four-class model, and
-serves saved forecasts through a local API. The React dashboard is the next
-commit-sized stage. See [the implementation stages](docs/IMPLEMENTATION.md).
+**Current checkpoint: stage 4, the complete local application.** See
+[the implementation stages](docs/IMPLEMENTATION.md) for the commit checkpoints.
 
 ## Setup
 
-Python 3.12 is the tested version. Run these commands from this repository's root
+Python 3.12 and Node.js 24 are the tested versions. Install Node.js 22.12+
+(including npm) for the dashboard. Run these commands from this repository's root
 in PowerShell; no environment activation is required:
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m f1_predictor launch
 ```
+
+Open **http://127.0.0.1:8000**. The launch command installs locked frontend
+dependencies when missing, builds the website, and starts the API and updater.
+The first launch requires internet for npm dependencies; subsequent builds can
+use installed packages. The updater bootstraps the included CSVs on an empty
+database.
 
 On Linux/macOS, use `.venv/bin/python` instead of
 `.\.venv\Scripts\python.exe`. Dependencies are declared in `pyproject.toml`
@@ -34,7 +40,7 @@ This step needs no network access:
 
 The default import starts at **1995**, matching the existing wrangling cutoff.
 Use `bootstrap --start-year 2014` for a smaller initial dataset. Stage 2 needs a
-1995 import to compare all three planned training windows.
+1995 import to compare all three training windows.
 
 The importer joins numeric CSV IDs to provider references such as `hamilton`,
 `mclaren`, and `albert_park`. It keeps legitimate retirement results and pit-lane
@@ -121,7 +127,8 @@ pagination, retries, rate limits, concurrent jobs, and crash recovery.
 ## Project structure
 
 ```text
-src/f1_predictor/   Package, CLI, data types, CSV migration, provider, SQLite, sync
+src/f1_predictor/   Data pipeline, model, API, scheduler, and website launcher
+frontend/          React/TypeScript dashboard and browser tests
 tests/            Offline regression tests
 docs/             Implementation stages and commit checkpoints
 Datasets/         Existing CSV bootstrap source
@@ -130,7 +137,7 @@ Datasets/         Existing CSV bootstrap source
 
 The original notebooks, Parquet files, and binary podium model are legacy research
 artifacts while their reusable equivalents are introduced. Their old reported
-metrics do not describe the forthcoming four-class model.
+metrics do not describe the current four-class model.
 
 ## Prediction model
 
@@ -190,7 +197,7 @@ the source throttles synchronization; inspect `status` and resume `sync` before
 using a forecast. Historical tests use corrected results available locally and
 are backtests, not proof of what data was published at a historical instant.
 
-## Run FastAPI and automatic updates
+## Run the website, API, and automatic updates
 
 Install the updated dependencies and start the API from the repository root:
 
@@ -199,8 +206,10 @@ Install the updated dependencies and start the API from the repository root:
 .\.venv\Scripts\python.exe -m f1_predictor serve
 ```
 
-Open **http://127.0.0.1:8000/docs** for the interactive API. The website arrives in
-stage 4. The CLI binds to your computer's loopback address and runs one server
+Open **http://127.0.0.1:8000** for the dashboard after building it with `launch`.
+The interactive API is at **http://127.0.0.1:8000/docs**. The `serve` command uses
+the existing frontend build; `launch` rebuilds it first. The CLI binds to your
+computer's loopback address and runs one server
 worker. Stop it with Ctrl+C. `serve --port 8001` changes the port;
 `serve --no-updates` serves stored data without background downloads or training.
 
@@ -248,3 +257,71 @@ The existing SQLite database upgrades automatically from schema 1 to schema 2
 without discarding historical data. Generated database/model files remain ignored
 by Git. Accounts, public hosting, and a multi-worker deployment are outside this
 local version.
+
+## The Gridline dashboard
+
+The responsive dashboard shows the selected race, a countdown, and session times
+in your browser's timezone. It provides:
+
+- A winner pick by P1 probability and three candidates by podium probability.
+- A searchable driver table, sortable by winning or podium probability.
+- Two-driver comparisons for the same race.
+- Saved pre-race forecasts compared with actual results.
+- A separate model page with holdout metrics and the qualifying-order baseline.
+- Pending qualifying, missing forecasts, stale data, source cooldown, and connection
+  states, plus a refresh button that queues background work.
+
+The dashboard never fills missing forecasts with sample predictions. Frontend test
+fixtures are used only in tests. Browser polling checks for new data every 30 seconds,
+or every five seconds while an update is queued or running. Backend scheduling
+continues while the website is closed, provided the local server remains running.
+
+### Frontend development and checks
+
+For development, run the API in one terminal and Vite in another:
+
+```powershell
+.\.venv\Scripts\python.exe -m f1_predictor serve
+```
+
+```powershell
+cd frontend
+npm.cmd ci
+npm.cmd run dev
+```
+
+Open Vite's printed local URL. Its `/api` proxy targets `127.0.0.1:8000`, so no
+separate CORS configuration is required. Run `npm.cmd ci` again after frontend
+package or lockfile changes. Use `npm` instead of `npm.cmd` on Linux/macOS.
+
+```powershell
+cd frontend
+npm.cmd run build
+npm.cmd test
+npm.cmd run test:e2e
+```
+
+The end-to-end command builds the website, starts a temporary read-only API on port
+8765, and checks desktop and mobile behavior. On Windows it uses installed Google
+Chrome. On Linux/macOS install Playwright's Chromium once with
+`npx playwright install chromium`. Browser tests include a real local API/SQLite
+check and isolated forecast fixtures for interaction tests. They do not contact F1
+providers or write fake forecasts into the real database. Test screenshots are
+written under ignored `.runtime/`.
+
+The frontend build (`frontend/dist`), node modules, screenshots, SQLite database,
+and model versions are generated locally and excluded from Git. Commit frontend
+source and `package-lock.json`; a fresh checkout rebuilds its assets with `launch`.
+
+### Stage 4 verification
+
+- 44 Python regression tests pass, including dashboard/static-asset serving.
+- 9 frontend interaction tests pass.
+- 3 headless browser checks pass: real API/SQLite integration, forecast/history/
+  comparison controls, and a mobile layout without page overflow.
+- Production TypeScript/Vite build passes; npm reports zero known vulnerabilities.
+- Saved forecast fixtures are kept separate from actual race/model data.
+
+After committing and pushing this checkpoint on `update-model`, review the full
+application and open one pull request into `main`. Do not commit generated runtime
+or build artifacts.

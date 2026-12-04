@@ -9,6 +9,9 @@ htmlcov/
 build/
 dist/
 node_modules/
+*.tsbuildinfo
+playwright-report/
+test-results/
 .env
 !.env.example
 

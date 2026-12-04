@@ -82,7 +82,7 @@ feat(model): train and evaluate a calibrated four-class race model
 ## Stage 3: FastAPI and automatic updates
 
 Implemented via `python -m f1_predictor serve`; interactive docs are available at
-http://127.0.0.1:8000/docs. The UI remains stage 4.
+http://127.0.0.1:8000/docs. Stage 4 adds the dashboard at the root URL.
 
 Validation: 42 regression tests pass, covering API routes, request deduplication,
 worker lifecycle, Kolkata scheduling, automatic promotion, unchanged-data skipping,
@@ -105,6 +105,19 @@ feat(api): add prediction endpoints and scheduled background updates
 ```
 
 ## Stage 4: Dashboard and full-flow verification
+
+Implemented as the Gridline React/TypeScript dashboard in `frontend/`. Start the
+complete application with `python -m f1_predictor launch` and open
+http://127.0.0.1:8000. The launcher builds frontend assets, then starts FastAPI and
+the updater in one process. `serve` can reuse an existing build.
+
+Validation: 44 Python tests, 9 frontend tests, and 3 headless Chrome checks pass.
+Desktop and mobile screenshots were reviewed. The browser checks cover the real
+local API and SQLite connection as well as isolated forecast fixtures. Model
+holdout results and actual saved forecasts are presented separately. The frontend
+production build passes and the patched dependency lock has no known npm audit
+findings. Build outputs, runtime data, and test screenshots remain ignored.
+
 
 - Build a responsive React/TypeScript/Vite dashboard with race countdown,
   winner/podium candidates, driver probabilities, two-driver comparisons,
